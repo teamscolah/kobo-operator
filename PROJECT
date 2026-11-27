@@ -8,4 +8,14 @@ layout:
 - go.kubebuilder.io/v4
 projectName: kobo-operator
 repo: github.com/teamscolah/kobo-operator
+resources:
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: scolah.com
+  group: kobo
+  kind: KoboToolbox
+  path: github.com/teamscolah/kobo-operator/api/v1alpha1
+  version: v1alpha1
 version: "3"

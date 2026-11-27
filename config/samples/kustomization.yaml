@@ -1,0 +1,4 @@
+## Append samples of your project ##
+resources:
+- kobo_v1alpha1_kobotoolbox.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

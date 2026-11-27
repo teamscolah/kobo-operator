@@ -1,0 +1,347 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: kobotoolboxes.kobo.scolah.com
+spec:
+  group: kobo.scolah.com
+  names:
+    kind: KoboToolbox
+    listKind: KoboToolboxList
+    plural: kobotoolboxes
+    shortNames:
+    - kobo
+    singular: kobotoolbox
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.version.kpi
+      name: KPI
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="ConfigValid")].status
+      name: Config
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: 'KoboToolbox is one KoboToolbox install: KPI, its Celery workers
+          and beat, and Enketo.'
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: KoboToolboxSpec defines the desired state of KoboToolbox.
+            properties:
+              databases:
+                properties:
+                  mongo:
+                    properties:
+                      urlSecretRef:
+                        properties:
+                          key:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    required:
+                    - urlSecretRef
+                    type: object
+                  postgres:
+                    description: |-
+                      PostgresSpec holds both the KPI and the KoboCAT databases. Set either host and
+                      credentialsSecretRef, or urlSecretRef.
+                    properties:
+                      credentialsSecretRef:
+                        description: credentialsSecretRef names a Secret with the
+                          keys username and password.
+                        properties:
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      host:
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                      kobocatDatabase:
+                        default: kobocat
+                        minLength: 1
+                        type: string
+                      kpiDatabase:
+                        default: koboform
+                        minLength: 1
+                        type: string
+                      port:
+                        default: 5432
+                        format: int32
+                        maximum: 65535
+                        minimum: 1
+                        type: integer
+                      urlSecretRef:
+                        description: |-
+                          urlSecretRef names a Secret with full URLs under DATABASE_URL and KC_DATABASE_URL, the
+                          keys the Helm chart's existingSecret uses. postgres:// and postgresql:// become postgis://.
+                        properties:
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: set exactly one of host or urlSecretRef
+                      rule: has(self.host) != has(self.urlSecretRef)
+                    - message: credentialsSecretRef is required with host
+                      rule: '!has(self.host) || has(self.credentialsSecretRef)'
+                  redis:
+                    description: |-
+                      redis is one Redis or Valkey endpoint with no database number. The operator assigns the
+                      numbers: 0 Enketo, 1 sessions, 2 Celery broker, 4 cache.
+                    properties:
+                      urlSecretRef:
+                        properties:
+                          key:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - key
+                        - name
+                        type: object
+                    required:
+                    - urlSecretRef
+                    type: object
+                required:
+                - mongo
+                - postgres
+                - redis
+                type: object
+              hosts:
+                properties:
+                  enketo:
+                    description: enketo is the public URL of Enketo web forms (ENKETO_URL).
+                    maxLength: 2048
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be an http(s) URL with a host and no path or query,
+                        e.g. https://kf.example.org
+                      rule: isURL(self) && url(self).getScheme() in ['http', 'https']
+                        && url(self).getHostname().size() > 0 && url(self).getEscapedPath().size()
+                        <= 1 && url(self).getQuery().size() == 0
+                  kobocat:
+                    description: kobocat is the public URL OpenRosa clients such as
+                      KoboCollect use (KOBOCAT_URL).
+                    maxLength: 2048
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be an http(s) URL with a host and no path or query,
+                        e.g. https://kf.example.org
+                      rule: isURL(self) && url(self).getScheme() in ['http', 'https']
+                        && url(self).getHostname().size() > 0 && url(self).getEscapedPath().size()
+                        <= 1 && url(self).getQuery().size() == 0
+                  kpi:
+                    description: kpi is the public URL of the KPI web app (KOBOFORM_URL).
+                    maxLength: 2048
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be an http(s) URL with a host and no path or query,
+                        e.g. https://kf.example.org
+                      rule: isURL(self) && url(self).getScheme() in ['http', 'https']
+                        && url(self).getHostname().size() > 0 && url(self).getEscapedPath().size()
+                        <= 1 && url(self).getQuery().size() == 0
+                required:
+                - enketo
+                - kobocat
+                - kpi
+                type: object
+              secretsRef:
+                description: |-
+                  secretsRef names a Secret holding DJANGO_SECRET_KEY and ENKETO_API_KEY. Without it the
+                  operator generates both once into the Secret <name>-keys and never regenerates them.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              storage:
+                properties:
+                  filesystem:
+                    description: |-
+                      FilesystemStorage is a ReadWriteMany claim: KPI and the workers are separate pods, so a
+                      ReadWriteOnce volume fails as soon as two of them land on different nodes.
+                    properties:
+                      size:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      storageClassName:
+                        type: string
+                    required:
+                    - size
+                    type: object
+                  s3:
+                    properties:
+                      bucket:
+                        description: bucket holds both KPI and KoboCAT media.
+                        maxLength: 63
+                        minLength: 1
+                        type: string
+                      credentialsSecretRef:
+                        description: |-
+                          credentialsSecretRef names a Secret with AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+                          Leave it unset to use the pod's cloud identity.
+                        properties:
+                          name:
+                            maxLength: 253
+                            minLength: 1
+                            type: string
+                        required:
+                        - name
+                        type: object
+                      region:
+                        maxLength: 64
+                        type: string
+                    required:
+                    - bucket
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: set exactly one of s3 or filesystem
+                  rule: has(self.s3) != has(self.filesystem)
+              version:
+                description: |-
+                  VersionSpec pins the images. There are no defaults, so nothing upgrades unless someone
+                  changes these.
+                properties:
+                  enketo:
+                    description: enketo is the Enketo Express image tag.
+                    minLength: 1
+                    type: string
+                  kpi:
+                    description: kpi is the kobotoolbox/kpi image tag, e.g. 2.026.07g.
+                    minLength: 1
+                    type: string
+                required:
+                - enketo
+                - kpi
+                type: object
+            required:
+            - databases
+            - hosts
+            - storage
+            - version
+            type: object
+          status:
+            description: KoboToolboxStatus defines the observed state of KoboToolbox.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

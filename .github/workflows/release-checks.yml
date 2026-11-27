@@ -16,11 +16,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: VERSION is new
+      - name: VERSION is not already released
         run: |
           VERSION=$(cat VERSION)
           if git tag --list | grep -qxF "v${VERSION}"; then
-            echo "VERSION ${VERSION} is already released; bump it."
+            echo "VERSION ${VERSION} is already tagged; changes after a release go under the next version."
             exit 1
           fi
 

@@ -9,7 +9,7 @@ It builds on what [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-char
 running Kobo on Kubernetes. The design, and the lessons it takes from the chart, are in
 [docs/plan.md](docs/plan.md).
 
-**Status:** early. This is the project scaffold; the API and controllers come next.
+**Status:** early. The API validates a `KoboToolbox` and the operator writes its configuration; workloads come next (P2 in the plan).
 
 ## Development
 
@@ -40,8 +40,10 @@ make cleanup-test-e2e   # delete the profile
 
 ## Versioning
 
-`VERSION` is the single source for the release version and image tag. Every pull request bumps it
-and adds a matching `# <version>` entry to `CHANGELOG.md`; CI checks both.
+`VERSION` is the single source for the release version and image tag. It changes when a release is
+cut, not with each change: until then, changes go under the current version's entry in
+`CHANGELOG.md`. CI fails a pull request if `VERSION` names a release that is already tagged, or has
+no `# <version>` entry in the changelog.
 
 ## License
 

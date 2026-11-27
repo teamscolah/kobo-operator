@@ -1,0 +1,33 @@
+apiVersion: kobo.scolah.com/v1alpha1
+kind: KoboToolbox
+metadata:
+  labels:
+    app.kubernetes.io/name: kobo-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: kobo
+spec:
+  version:
+    kpi: "2.026.43a"
+    enketo: "7.6.6"
+  hosts:
+    kpi: https://kf.example.org
+    kobocat: https://kc.example.org
+    enketo: https://ee.example.org
+  databases:
+    postgres:
+      host: postgres.kobo.svc
+      credentialsSecretRef:
+        name: kobo-postgres # keys: username, password
+    mongo:
+      urlSecretRef:
+        name: kobo-mongo
+        key: url
+    redis:
+      urlSecretRef:
+        name: kobo-redis # no database number; the operator assigns them
+        key: url
+  storage:
+    s3:
+      bucket: kobo-media
+      credentialsSecretRef:
+        name: kobo-s3 # keys: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY

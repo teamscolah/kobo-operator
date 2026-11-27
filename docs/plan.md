@@ -5,7 +5,7 @@ single `KoboToolbox` custom resource. It replaces the parts of
 [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-chart) that a template engine handles
 badly: ordering upgrades, minting and rotating secrets, and keeping a dozen pod specs consistent.
 
-Status: P0 (scaffold) done.
+Status: P0 and P1 done.
 
 ## Goals
 
@@ -40,7 +40,7 @@ The right-hand column is what the operator does about it.
 | 4 | Postgres URLs are inconsistent: the docs require `postgis://` for KoboCAT, but the migration and post-install Jobs build `KC_DATABASE_URL` with `postgres://`. | One connection-string builder, used by every pod, with unit tests for each scheme. |
 | 5 | Passwords are spliced into URLs as `$(POSTGRES_PASSWORD)` without encoding, so a `@` or `/` in a password breaks the URL. | Build URLs from host, user, database and password parts and percent-encode them. A full URL in a Secret is still accepted as-is. |
 | 6 | The public KPI URL is guessed from the first ingress host, with `https` assumed. | `spec.hosts` names the KPI, KoboCAT and Enketo URLs explicitly. Ingress, nginx domain routing and the `KOBOFORM_URL`, `KOBOCAT_URL` and `ENKETO_URL` variables all come from there. |
-| 7 | Redis database numbers (0 Enketo, 1 session, 2 KPI broker, 4 cache, 6 service account) are a convention in a values comment. | Take one Redis endpoint and assign the numbers in code, with a test that pins them. Separate endpoints per role remain possible. |
+| 7 | Redis database numbers (0 Enketo, 1 session, 2 KPI broker, 4 cache) are a convention in a values comment. The chart also sets `SERVICE_ACCOUNT_BACKEND_URL` on 6, which current KPI no longer reads. | Take one Redis endpoint and assign the numbers in code, with a test that pins them. A base URL that already names a database is rejected. |
 | 8 | The beat Deployment uses the default `RollingUpdate` strategy, so a rollout briefly runs two schedulers and fires scheduled tasks twice. | Beat uses `Recreate` and is always one replica. |
 | 9 | The beat scheduler class changed at KPI 2.026.07g; older versions must override it by hand. | Defaults that depend on the KPI version are chosen from the version, in a table with a test per row. |
 | 10 | Migrations run as a Helm `pre-upgrade` hook with a 600 s deadline. A slow migration fails the release, and `hook-succeeded` deletes the Job and its logs. | A migration Job per target version and config hash. Workloads roll only after it succeeds. The last Job is kept for its logs, its outcome is a status condition, and there is no deadline unless you set one. |
@@ -48,9 +48,9 @@ The right-hand column is what the operator does about it.
 | 12 | The nginx sidecar config was most of the chart's recent work: an unprivileged port, protected media, KoboCAT-to-KPI domain routing, an OpenRosa 404 on the KPI host, trusted proxy CIDRs and `X-Forwarded-Proto`. | Port `nginx.conf` as a Go template with golden-file tests for each case. Keep every option that has a real use. |
 | 13 | The S3 `protected-s3` location hard-codes `resolver 8.8.8.8`, which fails on clusters without egress to Google DNS. | Use the pod's resolver from `/etc/resolv.conf`, with an override. |
 | 14 | The Enketo CSP default changed in three releases in a row (8.1.0 to 8.1.2). | Defaults are versioned with the operator and documented in the changelog. `extraEnv` overrides any of them. |
-| 15 | MongoDB failover is not retried by KPI, so a replica-set election causes brief errors. | Document it. Readiness reflects database reachability so traffic drains instead of failing. |
+| 15 | MongoDB failover is not retried by KPI, so a replica-set election causes brief errors. | Document it. Readiness checks only KPI's own health endpoint: tying it to the databases would mark every pod unready during a short failover and turn brief errors into a full outage. |
 | 16 | The chart tries to stay "agnostic about the environment variables set for each service". | Keep that. The operator sets what it derives, and per-component `extraEnv` and `envFrom` let users set anything else. |
-| 17 | PR CI checks that the version is new and that the changelog has an entry. | Same checks, with a single `VERSION` file as the source for the image tag, the install manifests and the release. |
+| 17 | PR CI checks that the version is new and that the changelog has an entry. | Same checks, with a single `VERSION` file as the source for the image tag, the install manifests and the release. `VERSION` moves when a release is cut, not on every change. |
 
 ### Lessons from scolah-operator
 
@@ -91,17 +91,21 @@ spec:
   databases:
     postgres:            # KPI database and KoboCAT (postgis) database
       host: pg.example.internal
-      kpiDatabase: koboform
-      kobocatDatabase: kobocat
+      kpiDatabase: koboform     # default
+      kobocatDatabase: kobocat  # default
       credentialsSecretRef: { name: kobo-postgres }   # keys: username, password
+      # or urlSecretRef: { name: kobo-pg-urls }       # keys: DATABASE_URL, KC_DATABASE_URL
     mongo:
       urlSecretRef: { name: kobo-mongo, key: url }
     redis:
       urlSecretRef: { name: kobo-redis, key: url }    # operator appends db numbers
-  secretsRef: {}         # optional; otherwise generated once
+  secretsRef: {}         # optional; otherwise generated once into <name>-keys, which has no owner
+                         # and so survives deleting the KoboToolbox
   storage:
     s3: { bucket: kobo-media, credentialsSecretRef: { name: kobo-s3 } }
-    # or filesystem: { persistentVolumeClaim: { storageClassName: ..., size: 100Gi } }
+    # or filesystem: { storageClassName: ..., size: 100Gi }
+    # Always ReadWriteMany: KPI and the workers are separate pods, so ReadWriteOnce fails
+    # as soon as two of them land on different nodes.
   networking:
     ingress: { className: nginx, tlsSecretName: kobo-tls }
     trustedProxyCIDRs: []
@@ -137,7 +141,8 @@ Gateway API `HTTPRoute` can replace Ingress in a later version if a user needs i
    Set `DatabasesReachable`.
 5. If the target KPI version or the migration-relevant config differs from the last successful
    migration, run the migration Job and wait for it. A failure sets `Migrated=False` and keeps the
-   old workloads.
+   old workloads. A migration running longer than `spec.migration.warnAfter` (default 30 min)
+   sets `MigrationSlow=True`, so a stuck one is visible without a deadline killing a slow one.
 6. Apply the workloads with server-side apply: KPI web with its nginx sidecar, the four worker
    pools, beat, Enketo and Flower, plus Services, Ingress, HPAs and PDBs. Prune objects that a
    later spec no longer needs.
@@ -163,6 +168,22 @@ scale the release down and uninstall it. We test this against the chart's latest
 - License: AGPL-3.0, the same as the chart. The nginx config and the uWSGI script are derived from
   it.
 
+## P1 as built
+
+- `KoboToolbox` v1alpha1 with CEL validation: required versions; http(s) URLs with a host and no
+  path or query; exactly one of `s3` and `filesystem`; exactly one of Postgres `host` and
+  `urlSecretRef`, with credentials required alongside `host`. `networking` and `components` arrive
+  with the workloads in P2.
+- `internal/kobo`: one builder for every connection string and for the KPI and Enketo
+  environments, plus the version-gated beat scheduler. The Enketo defaults are the chart's 8.1.2
+  values; its embedded logo is left out.
+- The reconciler writes `<name>-keys` (generated once, no owner, adopted if it already exists),
+  and owned `<name>-kpi-env` and `<name>-enketo-env` Secrets and ConfigMaps. It refuses to
+  overwrite an object of those names that it does not control (`NameConflict`), and reports
+  `ConfigValid` (`MissingSecret`, `InvalidConfig`) and `SecretsReady`. A change to any referenced
+  Secret triggers a reconcile.
+- Not done yet: the env hash is computed in P2, once there are pods to stamp it on.
+
 ## Phases
 
 | Phase | Delivers |
@@ -171,8 +192,8 @@ scale the release down and uninstall it. We test this against the chart's latest
 | P1 | v1alpha1 API, validation, secret generation, URL/env builders, ConfigMaps. Unit tests. |
 | P2 | Workloads, Services, Ingress, nginx sidecar, HPA, PDB, env-hash rollouts. envtest. |
 | P3 | Migration Job and ordered upgrades, version-gated defaults, status conditions, deletion policy. |
-| P4 | minikube e2e on amd64, release pipeline, install manifests, operator Helm chart. |
-| P5 | `import` from a Helm release and a migration guide. |
+| P4 | `import` from a Helm release and a migration guide. Chart users are the main audience. |
+| P5 | minikube e2e on amd64, release pipeline, install manifests, operator Helm chart. |
 
 ## Decisions
 
