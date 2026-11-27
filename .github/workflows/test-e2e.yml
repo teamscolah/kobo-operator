@@ -1,0 +1,40 @@
+name: E2E Tests
+
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  test-e2e:
+    permissions:
+      contents: read
+    name: Run on Ubuntu
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install minikube
+        env:
+          MINIKUBE_VERSION: v1.39.0
+        run: |
+          curl -fsSLo minikube "https://storage.googleapis.com/minikube/releases/${MINIKUBE_VERSION}/minikube-linux-amd64"
+          curl -fsSLo minikube.sha256 "https://storage.googleapis.com/minikube/releases/${MINIKUBE_VERSION}/minikube-linux-amd64.sha256"
+          echo "$(cat minikube.sha256)  minikube" | sha256sum -c -
+          sudo install minikube /usr/local/bin/minikube
+          rm minikube minikube.sha256
+          minikube version
+
+      - name: Running Test e2e
+        run: |
+          go mod tidy
+          make test-e2e
