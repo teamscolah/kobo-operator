@@ -1,9 +1,11 @@
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // KoboToolboxSpec defines the desired state of KoboToolbox.
@@ -24,6 +26,15 @@ type KoboToolboxSpec struct {
 
 	// +required
 	Storage StorageSpec `json:"storage"`
+
+	// +optional
+	Networking NetworkingSpec `json:"networking,omitzero"`
+
+	// +optional
+	Components ComponentsSpec `json:"components,omitzero"`
+
+	// +optional
+	ImagePullSecrets []corev1.LocalObjectReference `json:"imagePullSecrets,omitempty"`
 }
 
 // VersionSpec pins the images. There are no defaults, so nothing upgrades unless someone
@@ -168,6 +179,149 @@ type FilesystemStorage struct {
 	Size resource.Quantity `json:"size"`
 }
 
+type NetworkingSpec struct {
+	// ingress, when set, routes the three hosts to KPI and Enketo through one Ingress.
+	// +optional
+	Ingress *IngressSpec `json:"ingress,omitempty"`
+
+	// trustedProxyCIDRs are the load balancer or ingress networks whose X-Forwarded-For
+	// KPI's nginx trusts, so the client's address reaches KPI.
+	// +kubebuilder:validation:XValidation:rule="self.all(c, isCIDR(c))",message="each entry must be a CIDR, e.g. 10.0.0.0/8"
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=43
+	// +optional
+	TrustedProxyCIDRs []string `json:"trustedProxyCIDRs,omitempty"`
+
+	// openRosaOnKobocatOnly answers 404 for OpenRosa paths (formList, submission, ...) on the KPI
+	// host, so clients configured with the wrong URL fail loudly. Only applies when the KPI and
+	// KoboCAT hosts differ.
+	// +kubebuilder:default=true
+	// +optional
+	OpenRosaOnKobocatOnly *bool `json:"openRosaOnKobocatOnly,omitempty"`
+}
+
+type IngressSpec struct {
+	// +optional
+	ClassName *string `json:"className,omitempty"`
+
+	// tlsSecretName holds a certificate for all three hosts. Leave it unset when TLS ends
+	// before the Ingress.
+	// +optional
+	TLSSecretName string `json:"tlsSecretName,omitempty"`
+
+	// +optional
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+
+type ComponentsSpec struct {
+	// kpi is the web app: uWSGI with an nginx sidecar.
+	// +optional
+	KPI ScalableComponent `json:"kpi,omitzero"`
+
+	// +optional
+	Enketo ScalableComponent `json:"enketo,omitzero"`
+
+	// +optional
+	Workers WorkersSpec `json:"workers,omitzero"`
+
+	// beat always runs one replica with the Recreate strategy, so scheduled tasks never fire twice.
+	// +optional
+	Beat Component `json:"beat,omitzero"`
+
+	// +optional
+	Flower FlowerComponent `json:"flower,omitzero"`
+}
+
+// WorkersSpec has one Celery worker pool per KPI queue.
+type WorkersSpec struct {
+	// +optional
+	Main ScalableComponent `json:"main,omitzero"`
+
+	// +optional
+	LowPriority ScalableComponent `json:"lowPriority,omitzero"`
+
+	// +optional
+	Kobocat ScalableComponent `json:"kobocat,omitzero"`
+
+	// +optional
+	LongRunning ScalableComponent `json:"longRunning,omitzero"`
+}
+
+type FlowerComponent struct {
+	// +optional
+	Enabled bool `json:"enabled,omitempty"`
+
+	Component `json:",inline"`
+}
+
+type Component struct {
+	// resources replaces the operator's default requests and limits for this component.
+	// +optional
+	Resources *corev1.ResourceRequirements `json:"resources,omitempty"`
+
+	// +optional
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+
+	// affinity replaces the default, which requires amd64 nodes because the Kobo images are
+	// amd64-only.
+	// +optional
+	Affinity *corev1.Affinity `json:"affinity,omitempty"`
+
+	// +optional
+	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+
+	// extraEnv is added after the operator's variables and overrides any of them.
+	// +optional
+	ExtraEnv []corev1.EnvVar `json:"extraEnv,omitempty"`
+
+	// +optional
+	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
+}
+
+// +kubebuilder:validation:XValidation:rule="!(has(self.replicas) && has(self.autoscaling))",message="set replicas or autoscaling, not both"
+type ScalableComponent struct {
+	Component `json:",inline"`
+
+	// replicas defaults to 1.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Replicas *int32 `json:"replicas,omitempty"`
+
+	// +optional
+	Autoscaling *AutoscalingSpec `json:"autoscaling,omitempty"`
+
+	// +optional
+	PodDisruptionBudget *PodDisruptionBudgetSpec `json:"podDisruptionBudget,omitempty"`
+}
+
+// +kubebuilder:validation:XValidation:rule="self.maxReplicas >= self.minReplicas",message="maxReplicas must be at least minReplicas"
+// +kubebuilder:validation:XValidation:rule="has(self.targetCPU) || has(self.targetMemory)",message="set targetCPU, targetMemory or both"
+type AutoscalingSpec struct {
+	// +kubebuilder:validation:Minimum=1
+	// +required
+	MinReplicas int32 `json:"minReplicas"`
+
+	// +kubebuilder:validation:Minimum=1
+	// +required
+	MaxReplicas int32 `json:"maxReplicas"`
+
+	// targetCPU is the average CPU utilisation to hold, as a percentage of requests.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	TargetCPU *int32 `json:"targetCPU,omitempty"`
+
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	TargetMemory *int32 `json:"targetMemory,omitempty"`
+}
+
+type PodDisruptionBudgetSpec struct {
+	// +required
+	MinAvailable intstr.IntOrString `json:"minAvailable"`
+}
+
 // KoboToolboxStatus defines the observed state of KoboToolbox.
 type KoboToolboxStatus struct {
 	// +optional
@@ -185,6 +339,8 @@ const (
 	ConditionConfigValid = "ConfigValid"
 	// ConditionSecretsReady is True once the keys and the component env Secrets are written.
 	ConditionSecretsReady = "SecretsReady"
+	// ConditionAvailable is True when every Deployment has rolled out and is available.
+	ConditionAvailable = "Available"
 )
 
 // +kubebuilder:object:root=true
@@ -192,6 +348,7 @@ const (
 // +kubebuilder:resource:shortName=kobo
 // +kubebuilder:printcolumn:name="KPI",type=string,JSONPath=`.spec.version.kpi`
 // +kubebuilder:printcolumn:name="Config",type=string,JSONPath=`.status.conditions[?(@.type=="ConfigValid")].status`
+// +kubebuilder:printcolumn:name="Available",type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // KoboToolbox is one KoboToolbox install: KPI, its Celery workers and beat, and Enketo.

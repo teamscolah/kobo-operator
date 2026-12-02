@@ -31,3 +31,11 @@ spec:
       bucket: kobo-media
       credentialsSecretRef:
         name: kobo-s3 # keys: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+  networking:
+    ingress:
+      className: nginx
+      tlsSecretName: kobo-tls # covers all three hosts
+  components:
+    workers:
+      main:
+        autoscaling: { minReplicas: 1, maxReplicas: 5, targetCPU: 90 }

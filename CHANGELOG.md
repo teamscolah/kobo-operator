@@ -4,4 +4,11 @@
 - Generates `DJANGO_SECRET_KEY` and the Enketo API key once into `<name>-keys`, or reads them from `spec.secretsRef`.
 - Writes the KPI and Enketo environments into owned `<name>-kpi-env` and `<name>-enketo-env` Secrets and ConfigMaps: percent-encoded `postgis://` URLs, Redis database numbers assigned by the operator.
 - Status conditions `ConfigValid` and `SecretsReady`; a change to any referenced Secret triggers a reconcile.
-- No workloads yet.
+- Workloads: KPI (uWSGI with an nginx sidecar), the main, low-priority, KoboCAT and long-running Celery workers, beat (one replica, `Recreate`), Enketo and optional Flower, with Services, an optional Ingress for the three hosts, and per-component HPAs and PDBs. Objects the spec no longer asks for are removed.
+- `spec.components` sets replicas, autoscaling, disruption budget, resources, scheduling, `extraEnv` and `envFrom` per component; `spec.networking` sets the Ingress, trusted proxy CIDRs and `openRosaOnKobocatOnly`; `spec.imagePullSecrets`.
+- A config hash on each pod template rolls exactly the pods whose environment or files changed, including after a referenced Secret is rotated.
+- nginx config ported from the chart with golden-file tests; the S3 proxy uses the cluster's DNS resolvers instead of `8.8.8.8`.
+- Filesystem media on a ReadWriteMany claim `<name>-media`, which has no owner and survives deleting the KoboToolbox.
+- Defaults: the chart's resource requests and limits, amd64-only node affinity, no service links, no service account token, a timeout on every probe.
+- Status condition `Available`. `make install` and `make deploy` use server-side apply because of the CRD's size.
+- No database migrations yet.

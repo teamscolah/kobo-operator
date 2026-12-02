@@ -5,7 +5,7 @@ single `KoboToolbox` custom resource. It replaces the parts of
 [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-chart) that a template engine handles
 badly: ordering upgrades, minting and rotating secrets, and keeping a dozen pod specs consistent.
 
-Status: P0 and P1 done.
+Status: P0, P1 and P2 done.
 
 ## Goals
 
@@ -143,9 +143,8 @@ Gateway API `HTTPRoute` can replace Ingress in a later version if a user needs i
    migration, run the migration Job and wait for it. A failure sets `Migrated=False` and keeps the
    old workloads. A migration running longer than `spec.migration.warnAfter` (default 30 min)
    sets `MigrationSlow=True`, so a stuck one is visible without a deadline killing a slow one.
-6. Apply the workloads with server-side apply: KPI web with its nginx sidecar, the four worker
-   pools, beat, Enketo and Flower, plus Services, Ingress, HPAs and PDBs. Prune objects that a
-   later spec no longer needs.
+6. Apply the workloads: KPI web with its nginx sidecar, the four worker pools, beat, Enketo and
+   Flower, plus Services, Ingress, HPAs and PDBs. Prune objects that a later spec no longer needs.
 7. Report availability from Deployment status.
 
 ## Moving from the Helm chart
@@ -183,6 +182,40 @@ scale the release down and uninstall it. We test this against the chart's latest
   `ConfigValid` (`MissingSecret`, `InvalidConfig`) and `SecretsReady`. A change to any referenced
   Secret triggers a reconcile.
 - Not done yet: the env hash is computed in P2, once there are pods to stamp it on.
+
+## P2 as built
+
+- `spec.components` (kpi, enketo, workers main/lowPriority/kobocat/longRunning, beat, flower):
+  replicas or autoscaling (not both), a PDB, resources, node selector, affinity, tolerations,
+  `extraEnv` (replaces an operator variable by name) and `envFrom`. Beat has no scaling fields.
+  `spec.networking`: Ingress (class, one TLS Secret for all hosts, annotations), trusted proxy
+  CIDRs, `openRosaOnKobocatOnly` (default true). `spec.imagePullSecrets`.
+- One container builder for every KPI-image pod and one pod builder for all pods: no service
+  links, no service account token, amd64 affinity unless overridden, the chart's resources as
+  defaults, `fsGroup` 1000. Every probe has a timeout; the Celery ping probe has 30 s.
+- Pod templates carry `kobo.scolah.com/config-hash`. Workers, beat and Flower hash the KPI env;
+  KPI web also hashes `nginx.conf` and `run-uwsgi.sh`; Enketo hashes its own env. A rotated
+  Mongo password rolls KPI and the workers but not Enketo.
+- nginx: the chart's template as Go `text/template`, golden files in `internal/kobo/testdata`,
+  each checked with `nginx -t` in `nginx:1.31`. It listens on 8080. Domain routing turns on when
+  the KPI and KoboCAT hosts differ. `/protected/` is served from the media claim with filesystem
+  storage, and `/protected-s3/` otherwise. The resolver comes from the image's
+  `NGINX_ENTRYPOINT_LOCAL_RESOLVERS`, with envsubst limited to that one variable.
+- Filesystem media: claim `<name>-media` (ReadWriteMany, no owner, an existing claim is used
+  as-is), subPaths `kpi` and `kobocat` at KPI's two media roots, KoboCAT's mounted read-only in nginx.
+- Objects are written with create-or-update (as in P1) instead of server-side apply. Replicas are
+  left alone while an HPA owns them. HPAs, PDBs, Flower and the Ingress are deleted when the spec
+  drops them, and only if this KoboToolbox controls them. A Deployment of the same name that it
+  does not control gives `Available=False`, `NameConflict`.
+- The CRD is about 800 KB because each component embeds core schemas, so install and deploy use
+  server-side apply.
+- Dropped from the chart: `CELERY_WORKER_AUTOSCALE` and `CELERY_WORKER_MAX_TASKS_PER_CHILD`
+  (neither KPI nor Celery reads them; KPI reads `CELERYD_MAX_TASKS_PER_CHILD`), `POD_IP`,
+  `SERVER_ROLE`, the direct uWSGI Service port, and the nginx large-header and timeout options.
+  `CELERYD_MAX_TASKS_PER_CHILD` can be set through `extraEnv`.
+- Not verified until real pods run (P5): that kubelet-created media subPaths are writable by uid
+  1000 on the target storage, and that Enketo accepts a Redis URL ending in `/0`. Workloads start
+  before any migration has run; P3 adds the migration gate.
 
 ## Phases
 

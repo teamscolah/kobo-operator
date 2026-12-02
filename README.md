@@ -9,7 +9,9 @@ It builds on what [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-char
 running Kobo on Kubernetes. The design, and the lessons it takes from the chart, are in
 [docs/plan.md](docs/plan.md).
 
-**Status:** early. The API validates a `KoboToolbox` and the operator writes its configuration; workloads come next (P2 in the plan).
+**Status:** early. The operator writes the configuration and runs the workloads (KPI with its nginx
+sidecar, the Celery workers and beat, Enketo, optional Flower, Services, Ingress, HPAs and PDBs).
+It does not run database migrations yet (P3 in the plan), so a fresh install is not usable until then.
 
 ## Development
 
@@ -37,6 +39,9 @@ minikube -p kobo-operator-test-e2e image load ghcr.io/teamscolah/kobo-operator:$
 make install deploy
 make cleanup-test-e2e   # delete the profile
 ```
+
+The CRD is about 800 KB, over the 256 KB limit of client-side `kubectl apply`, so `make install`
+and `make deploy` use `kubectl apply --server-side`. Do the same with any manifest you apply by hand.
 
 ## Versioning
 
