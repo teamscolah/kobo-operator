@@ -6,8 +6,7 @@ connection string and pod spec from it, migrates the database before rolling a n
 generates secrets once.
 
 It builds on what [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-chart) taught about
-running Kobo on Kubernetes. The design, and the lessons it takes from the chart, are in
-[docs/plan.md](docs/plan.md).
+running Kobo on Kubernetes.
 
 **Status:** early. The operator writes the configuration, migrates the databases with a Job before
 a new KPI version or new database settings reach the pods, and runs the workloads (KPI with its
