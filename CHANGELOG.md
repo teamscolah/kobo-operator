@@ -11,4 +11,7 @@
 - Filesystem media on a ReadWriteMany claim `<name>-media`, which has no owner and survives deleting the KoboToolbox.
 - Defaults: the chart's resource requests and limits, amd64-only node affinity, no service links, no service account token, a timeout on every probe.
 - Status condition `Available`. `make install` and `make deploy` use server-side apply because of the CRD's size.
-- No database migrations yet.
+- A migration Job (`./scripts/migrate.sh` in the KPI image, KPI's environment, no deadline unless `spec.migration.deadline` is set) runs whenever the KPI version or the Postgres URLs change. Workloads roll only after it succeeds; a failed one leaves them as they are until its Job is deleted. The last Job is kept for its logs.
+- The operator checks that Postgres, MongoDB and Redis accept TCP connections before starting a migration.
+- Status `phase` (Pending, Migrating, Upgrading, Ready, Degraded, Failed), `currentVersion` and `lastMigration`; conditions `DatabasesReachable`, `Migrated`, and `MigrationSlow` after `spec.migration.warnAfter` (default 30 min).
+- `spec.deletionPolicy`: `Retain` (default) keeps the media claim the operator created when the KoboToolbox is deleted; `Delete` makes the KoboToolbox its owner.

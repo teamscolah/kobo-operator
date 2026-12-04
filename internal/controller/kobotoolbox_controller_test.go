@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	kobov1alpha1 "github.com/teamscolah/kobo-operator/api/v1alpha1"
+	"github.com/teamscolah/kobo-operator/internal/kobo"
 )
 
 const (
@@ -66,7 +67,10 @@ func newKobo(ctx context.Context, name string) *kobov1alpha1.KoboToolbox {
 }
 
 func reconcileKobo(ctx context.Context, name string) {
-	r := &KoboToolboxReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+	r := &KoboToolboxReconciler{
+		Client: k8sClient, Scheme: k8sClient.Scheme(),
+		Reach: func(ctx context.Context, ep kobo.Endpoint) error { return reachDatabase(ctx, ep) },
+	}
 	_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: name, Namespace: testNamespace}})
 	Expect(err).NotTo(HaveOccurred())
 }
@@ -228,7 +232,10 @@ var _ = Describe("KoboToolbox Controller", func() {
 	It("maps a referenced Secret to the KoboToolboxes that read it", func() {
 		name := uniqueName()
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
-		r := &KoboToolboxReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
+		r := &KoboToolboxReconciler{
+			Client: k8sClient, Scheme: k8sClient.Scheme(),
+			Reach: func(ctx context.Context, ep kobo.Endpoint) error { return reachDatabase(ctx, ep) },
+		}
 
 		requests := r.requestsForSecret(ctx, getSecret(ctx, name+"-redis"))
 		Expect(requests).To(ConsistOf(reconcile.Request{NamespacedName: types.NamespacedName{Name: name, Namespace: testNamespace}}))

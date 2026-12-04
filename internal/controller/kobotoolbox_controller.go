@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -50,6 +52,9 @@ const (
 type KoboToolboxReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+
+	// Reach checks that a database accepts connections. Nil dials it over TCP.
+	Reach func(context.Context, kobo.Endpoint) error
 }
 
 // configError is a problem with what the KoboToolbox points at. It is reported in status and
@@ -65,7 +70,8 @@ func (e *configError) Error() string { return e.message }
 // +kubebuilder:rbac:groups=kobo.scolah.com,resources=kobotoolboxes/finalizers,verbs=update
 // +kubebuilder:rbac:groups="",resources=secrets;configmaps,verbs=get;list;watch;create;update;patch
 // +kubebuilder:rbac:groups="",resources=services,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=get;list;watch;create;update;patch
+// +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=get;list;watch;create;update;patch;delete
@@ -79,10 +85,19 @@ func (r *KoboToolboxReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	if err := r.applyDeletionPolicy(ctx, kt); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	var requeue time.Duration
 	kpiEnv, enketoEnv, err := r.reconcileConfig(ctx, kt)
 	if err == nil {
 		setCondition(kt, kobov1alpha1.ConditionSecretsReady, metav1.ConditionTrue, ReasonReady, "keys and component environments are written")
-		err = r.reconcileWorkloads(ctx, kt, kpiEnv, enketoEnv)
+		var migrated bool
+		migrated, requeue, err = r.reconcileMigration(ctx, kt, kpiEnv)
+		if err == nil && migrated {
+			err = r.reconcileWorkloads(ctx, kt, kpiEnv, enketoEnv)
+		}
 	}
 	var cfgErr *configError
 	switch {
@@ -97,7 +112,8 @@ func (r *KoboToolboxReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	kt.Status.ObservedGeneration = kt.Generation
-	return ctrl.Result{}, r.Status().Update(ctx, kt)
+	kt.Status.Phase = phase(kt)
+	return ctrl.Result{RequeueAfter: requeue}, r.Status().Update(ctx, kt)
 }
 
 func (r *KoboToolboxReconciler) reconcileConfig(ctx context.Context, kt *kobov1alpha1.KoboToolbox) (kobo.Env, kobo.Env, error) {
@@ -223,6 +239,8 @@ func (r *KoboToolboxReconciler) applyWorkloads(ctx context.Context, kt *kobov1al
 			fmt.Sprintf("waiting for %s", strings.Join(notReady, ", ")))
 	} else {
 		setCondition(kt, kobov1alpha1.ConditionAvailable, metav1.ConditionTrue, ReasonReady, "every Deployment is rolled out and available")
+		version := kt.Spec.Version
+		kt.Status.CurrentVersion = &version
 	}
 	return nil
 }
@@ -253,8 +271,8 @@ func (r *KoboToolboxReconciler) reconcileScaling(ctx context.Context, kt *kobov1
 	return r.deleteOwned(ctx, kt, &policyv1.PodDisruptionBudget{}, d.Name)
 }
 
-// ensureMediaClaim creates the claim without an owner, so deleting the KoboToolbox keeps the
-// media, and uses an existing claim of that name as-is.
+// ensureMediaClaim gives the claim an owner only with deletionPolicy Delete, so by default deleting
+// the KoboToolbox keeps the media. An existing claim of that name is used as-is.
 func (r *KoboToolboxReconciler) ensureMediaClaim(ctx context.Context, kt *kobov1alpha1.KoboToolbox) error {
 	claim := kobo.MediaClaim(kt)
 	err := r.Get(ctx, client.ObjectKeyFromObject(claim), &corev1.PersistentVolumeClaim{})
@@ -262,6 +280,11 @@ func (r *KoboToolboxReconciler) ensureMediaClaim(ctx context.Context, kt *kobov1
 		return err
 	}
 	claim.Labels = managedLabels(kt)
+	if kt.Spec.DeletionPolicy == kobov1alpha1.DeletionPolicyDelete {
+		if err := controllerutil.SetControllerReference(kt, claim, r.Scheme); err != nil {
+			return err
+		}
+	}
 	return r.Create(ctx, claim)
 }
 
@@ -485,6 +508,7 @@ func (r *KoboToolboxReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&networkingv1.Ingress{}).
 		Owns(&autoscalingv2.HorizontalPodAutoscaler{}).
 		Owns(&policyv1.PodDisruptionBudget{}).
+		Owns(&batchv1.Job{}).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.requestsForSecret)).
 		Named("kobotoolbox").
 		Complete(r)

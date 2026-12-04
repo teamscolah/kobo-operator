@@ -9,9 +9,15 @@ It builds on what [kobo-helm-chart](https://github.com/teamscolah/kobo-helm-char
 running Kobo on Kubernetes. The design, and the lessons it takes from the chart, are in
 [docs/plan.md](docs/plan.md).
 
-**Status:** early. The operator writes the configuration and runs the workloads (KPI with its nginx
-sidecar, the Celery workers and beat, Enketo, optional Flower, Services, Ingress, HPAs and PDBs).
-It does not run database migrations yet (P3 in the plan), so a fresh install is not usable until then.
+**Status:** early. The operator writes the configuration, migrates the databases with a Job before
+a new KPI version or new database settings reach the pods, and runs the workloads (KPI with its
+nginx sidecar, the Celery workers and beat, Enketo, optional Flower, Services, Ingress, HPAs and
+PDBs). `kubectl get kobo` shows the phase: Pending, Migrating, Upgrading, Ready, Degraded or Failed.
+It has not yet been run against real databases (P5 in the plan).
+
+A failed migration leaves the running version alone. Read the Job's logs
+(`kubectl logs job/<name>-migrate-<hash>`), fix the cause, then delete the Job and the operator
+runs it again.
 
 ## Development
 

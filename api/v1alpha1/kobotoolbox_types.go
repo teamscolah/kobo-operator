@@ -35,6 +35,37 @@ type KoboToolboxSpec struct {
 
 	// +optional
 	ImagePullSecrets []corev1.LocalObjectReference `json:"imagePullSecrets,omitempty"`
+
+	// +optional
+	Migration MigrationSpec `json:"migration,omitzero"`
+
+	// deletionPolicy decides what happens to the filesystem media claim the operator created when
+	// the KoboToolbox is deleted. Retain keeps it; Delete removes it with the KoboToolbox.
+	// +kubebuilder:validation:Enum=Retain;Delete
+	// +kubebuilder:default=Retain
+	// +optional
+	DeletionPolicy DeletionPolicy `json:"deletionPolicy,omitempty"`
+}
+
+type DeletionPolicy string
+
+const (
+	DeletionPolicyRetain DeletionPolicy = "Retain"
+	DeletionPolicyDelete DeletionPolicy = "Delete"
+)
+
+// MigrationSpec controls the Job that migrates the databases before a new KPI version or new
+// database settings reach the workloads.
+type MigrationSpec struct {
+	// warnAfter sets MigrationSlow once a migration has run this long. It never stops one.
+	// +kubebuilder:default="30m"
+	// +optional
+	WarnAfter *metav1.Duration `json:"warnAfter,omitempty"`
+
+	// deadline stops a migration that runs longer, which then counts as failed. Unset, a
+	// migration runs as long as it needs.
+	// +optional
+	Deadline *metav1.Duration `json:"deadline,omitempty"`
 }
 
 // VersionSpec pins the images. There are no defaults, so nothing upgrades unless someone
@@ -322,10 +353,34 @@ type PodDisruptionBudgetSpec struct {
 	MinAvailable intstr.IntOrString `json:"minAvailable"`
 }
 
+// +kubebuilder:validation:Enum=Pending;Migrating;Upgrading;Ready;Degraded;Failed
+type Phase string
+
+const (
+	PhasePending   Phase = "Pending"
+	PhaseMigrating Phase = "Migrating"
+	PhaseUpgrading Phase = "Upgrading"
+	PhaseReady     Phase = "Ready"
+	PhaseDegraded  Phase = "Degraded"
+	PhaseFailed    Phase = "Failed"
+)
+
 // KoboToolboxStatus defines the observed state of KoboToolbox.
 type KoboToolboxStatus struct {
 	// +optional
+	Phase Phase `json:"phase,omitempty"`
+
+	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// currentVersion is the version every Deployment last rolled out to and became available on.
+	// +optional
+	CurrentVersion *VersionSpec `json:"currentVersion,omitempty"`
+
+	// lastMigration is the last migration that succeeded. A new one runs when the KPI version or
+	// the database URLs no longer match it.
+	// +optional
+	LastMigration *MigrationRecord `json:"lastMigration,omitempty"`
 
 	// +listType=map
 	// +listMapKey=type
@@ -341,12 +396,30 @@ const (
 	ConditionSecretsReady = "SecretsReady"
 	// ConditionAvailable is True when every Deployment has rolled out and is available.
 	ConditionAvailable = "Available"
+	// ConditionDatabasesReachable is False when Postgres, MongoDB or Redis does not accept a
+	// connection from the operator. A migration does not start until they do.
+	ConditionDatabasesReachable = "DatabasesReachable"
+	// ConditionMigrated is True when the databases are migrated for spec.version.kpi and the
+	// current database URLs.
+	ConditionMigrated = "Migrated"
+	// ConditionMigrationSlow is True while a migration has run longer than spec.migration.warnAfter.
+	ConditionMigrationSlow = "MigrationSlow"
 )
+
+type MigrationRecord struct {
+	// +required
+	KPI string `json:"kpi"`
+
+	// hash covers the KPI version and the database URLs the migration ran against.
+	// +required
+	Hash string `json:"hash"`
+}
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=kobo
 // +kubebuilder:printcolumn:name="KPI",type=string,JSONPath=`.spec.version.kpi`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Config",type=string,JSONPath=`.status.conditions[?(@.type=="ConfigValid")].status`
 // +kubebuilder:printcolumn:name="Available",type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

@@ -71,6 +71,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 		name := uniqueName()
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
 		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
+		reconcileKobo(ctx, name)
 
 		for _, suffix := range deploymentSuffixes {
 			d := getDeployment(ctx, name+suffix)
@@ -106,6 +108,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 		name := uniqueName()
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
 		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
+		reconcileKobo(ctx, name)
 		kpi, worker, enketo := configHash(ctx, name+"-kpi"), configHash(ctx, name+"-worker-main"), configHash(ctx, name+"-enketo")
 
 		reconcileKobo(ctx, name)
@@ -125,6 +129,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 		name := uniqueName()
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
 		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
+		reconcileKobo(ctx, name)
 		web, worker := configHash(ctx, name+"-kpi"), configHash(ctx, name+"-worker-main")
 
 		updateKobo(ctx, name, func(kt *kobov1alpha1.KoboToolbox) {
@@ -140,6 +146,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 		kt.Spec.Components.Workers.Main.Autoscaling = &kobov1alpha1.AutoscalingSpec{MinReplicas: 1, MaxReplicas: 4, TargetCPU: new(int32(80))}
 		kt.Spec.Components.Workers.Main.PodDisruptionBudget = &kobov1alpha1.PodDisruptionBudgetSpec{MinAvailable: intstr.FromInt32(1)}
 		Expect(k8sClient.Create(ctx, kt)).To(Succeed())
+		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
 		reconcileKobo(ctx, name)
 
 		hpa := &autoscalingv2.HorizontalPodAutoscaler{}
@@ -165,6 +173,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 	It("adds and removes Flower and the Ingress with the spec", func() {
 		name := uniqueName()
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
+		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
 		reconcileKobo(ctx, name)
 		expectGone(ctx, name, &networkingv1.Ingress{})
 
@@ -203,6 +213,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 		})).To(Succeed())
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
 		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
+		reconcileKobo(ctx, name)
 
 		cond := condition(ctx, name, kobov1alpha1.ConditionAvailable)
 		Expect(cond.Status).To(Equal(metav1.ConditionFalse))
@@ -220,6 +232,8 @@ var _ = Describe("KoboToolbox workloads", func() {
 			},
 		})).To(Succeed())
 		Expect(k8sClient.Create(ctx, newKobo(ctx, name))).To(Succeed())
+		reconcileKobo(ctx, name)
+		finishMigration(ctx, migrationJob(ctx, name), true)
 		reconcileKobo(ctx, name)
 
 		claim := &corev1.PersistentVolumeClaim{}

@@ -20,6 +20,9 @@ spec:
     - jsonPath: .spec.version.kpi
       name: KPI
       type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
     - jsonPath: .status.conditions[?(@.type=="ConfigValid")].status
       name: Config
       type: string
@@ -10413,6 +10416,15 @@ spec:
                 - postgres
                 - redis
                 type: object
+              deletionPolicy:
+                default: Retain
+                description: |-
+                  deletionPolicy decides what happens to the filesystem media claim the operator created when
+                  the KoboToolbox is deleted. Retain keeps it; Delete removes it with the KoboToolbox.
+                enum:
+                - Retain
+                - Delete
+                type: string
               hosts:
                 properties:
                   enketo:
@@ -10469,6 +10481,22 @@ spec:
                   type: object
                   x-kubernetes-map-type: atomic
                 type: array
+              migration:
+                description: |-
+                  MigrationSpec controls the Job that migrates the databases before a new KPI version or new
+                  database settings reach the workloads.
+                properties:
+                  deadline:
+                    description: |-
+                      deadline stops a migration that runs longer, which then counts as failed. Unset, a
+                      migration runs as long as it needs.
+                    type: string
+                  warnAfter:
+                    default: 30m
+                    description: warnAfter sets MigrationSlow once a migration has
+                      run this long. It never stops one.
+                    type: string
+                type: object
               networking:
                 properties:
                   ingress:
@@ -10651,9 +10679,49 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              currentVersion:
+                description: currentVersion is the version every Deployment last rolled
+                  out to and became available on.
+                properties:
+                  enketo:
+                    description: enketo is the Enketo Express image tag.
+                    minLength: 1
+                    type: string
+                  kpi:
+                    description: kpi is the kobotoolbox/kpi image tag, e.g. 2.026.07g.
+                    minLength: 1
+                    type: string
+                required:
+                - enketo
+                - kpi
+                type: object
+              lastMigration:
+                description: |-
+                  lastMigration is the last migration that succeeded. A new one runs when the KPI version or
+                  the database URLs no longer match it.
+                properties:
+                  hash:
+                    description: hash covers the KPI version and the database URLs
+                      the migration ran against.
+                    type: string
+                  kpi:
+                    type: string
+                required:
+                - hash
+                - kpi
+                type: object
               observedGeneration:
                 format: int64
                 type: integer
+              phase:
+                enum:
+                - Pending
+                - Migrating
+                - Upgrading
+                - Ready
+                - Degraded
+                - Failed
+                type: string
             type: object
         required:
         - spec

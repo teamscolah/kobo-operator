@@ -43,7 +43,7 @@ func sampleInputs() Inputs {
 	return Inputs{
 		PostgresUser:     "kobo",
 		PostgresPassword: "p@ss",
-		MongoURL:         "mongodb://u:p@mongo:27017/formhub",
+		MongoURL:         testMongoURL,
 		RedisURL:         "redis://:r@redis:6379",
 		DjangoSecretKey:  "django-key",
 		EnketoAPIKey:     testEnketoKey,
@@ -85,7 +85,7 @@ func TestKPIEnvSecret(t *testing.T) {
 		"ENKETO_API_TOKEN":      testEnketoKey,
 		"DATABASE_URL":          "postgis://kobo:p%40ss@pg.internal:5432/koboform",
 		"KC_DATABASE_URL":       "postgis://kobo:p%40ss@pg.internal:5432/kobocat",
-		"MONGO_DB_URL":          "mongodb://u:p@mongo:27017/formhub",
+		"MONGO_DB_URL":          testMongoURL,
 		"ENKETO_REDIS_MAIN_URL": testEnketoDB0,
 		"REDIS_SESSION_URL":     "redis://:r@redis:6379/1",
 		"CELERY_BROKER_URL":     "redis://:r@redis:6379/2",
