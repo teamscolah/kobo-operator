@@ -58,3 +58,8 @@ var enketoDefaults = map[string]string{
 	"ENKETO_CSP_ENABLED":                                          "true",
 	"ENKETO_CSP_VALUE":                                            "default-src 'self' blob:; script-src 'self' 'unsafe-inline' data: https://*.googletagmanager.com; style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob: https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org https://*.arcgisonline.com https://*.google-analytics.com https://*.googletagmanager.com; connect-src 'self' blob: https://maps.googleapis.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org https://*.arcgisonline.com",
 }
+
+func EnketoDefault(key string) (string, bool) {
+	v, ok := enketoDefaults[key]
+	return v, ok
+}

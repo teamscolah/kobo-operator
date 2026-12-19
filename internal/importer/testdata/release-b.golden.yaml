@@ -1,0 +1,96 @@
+configMaps:
+  kobo-imported-kpi-env:
+    EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+    ENKETO_EXPRESS_PUBLIC_SUBDOMAIN: ee
+    KOBOFORM_PUBLIC_SUBDOMAIN: kobo
+koboToolbox:
+  apiVersion: kobo.scolah.com/v1alpha1
+  kind: KoboToolbox
+  metadata:
+    name: kobo
+    namespace: kobo-b
+  spec:
+    components:
+      beat:
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-kpi-env
+      enketo:
+        replicas: 1
+      kpi:
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-kpi-env
+        replicas: 1
+      workers:
+        kobocat:
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          replicas: 3
+        longRunning:
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          replicas: 1
+        lowPriority:
+          autoscaling:
+            maxReplicas: 20
+            minReplicas: 2
+            targetCPU: 80
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+        main:
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          replicas: 3
+    databases:
+      mongo:
+        urlSecretRef:
+          key: url
+          name: kobo-mongo
+      postgres:
+        urlSecretRef:
+          name: kobo-postgres
+      redis:
+        urlSecretRef:
+          key: url
+          name: kobo-redis
+    hosts:
+      enketo: https://enketo.example.net
+      kobocat: https://collect.example.net
+      kpi: https://forms.example.net
+    networking:
+      ingress:
+        tlsSecretName: forms-tls
+      openRosaOnKobocatOnly: true
+    storage:
+      s3:
+        bucket: kobo-media
+        credentialsSecretRef:
+          name: kobo-s3
+        region: eu-west-1
+    version:
+      enketo: 7.6.4
+      kpi: 2.026.33
+secrets:
+  kobo-keys:
+    DJANGO_SECRET_KEY: b-django
+    ENKETO_API_KEY: b-enketo
+  kobo-mongo:
+    url: mongodb://kobo:pw@mongo:27017/formhub
+  kobo-postgres:
+    DATABASE_URL: postgres://kobo:pw@pg:5432/koboform
+    KC_DATABASE_URL: postgis://kobo:pw@pg:5432/kobocat
+  kobo-redis:
+    url: redis://:pw@redis:6379
+  kobo-s3:
+    AWS_ACCESS_KEY_ID: AKIAEXAMPLE
+    AWS_SECRET_ACCESS_KEY: example-secret
+warnings:
+- 'CACHE_URL uses Redis database 5 and the operator uses 4: the cache starts empty'
+- kobocat.ingress is off in the release; the operator's Ingress serves all three hosts
+- the ingresses use 2 TLS Secrets; the operator uses one for all three hosts (forms-tls).
+  Use a certificate that covers every host
