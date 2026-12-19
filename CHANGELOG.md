@@ -1,5 +1,5 @@
 # 0.0.1
-- Project scaffold (Kubebuilder v4.16.0); plan in [docs/plan.md](docs/plan.md).
+- Project scaffold (Kubebuilder v4.16.0).
 - `KoboToolbox` v1alpha1 API with CEL validation (versions, public URLs, storage, Postgres).
 - Generates `DJANGO_SECRET_KEY` and the Enketo API key once into `<name>-keys`, or reads them from `spec.secretsRef`.
 - Writes the KPI and Enketo environments into owned `<name>-kpi-env` and `<name>-enketo-env` Secrets and ConfigMaps: percent-encoded `postgis://` URLs, Redis database numbers assigned by the operator.
@@ -15,3 +15,4 @@
 - The operator checks that Postgres, MongoDB and Redis accept TCP connections before starting a migration.
 - Status `phase` (Pending, Migrating, Upgrading, Ready, Degraded, Failed), `currentVersion` and `lastMigration`; conditions `DatabasesReachable`, `Migrated`, and `MigrationSlow` after `spec.migration.warnAfter` (default 30 min).
 - `spec.deletionPolicy`: `Retain` (default) keeps the media claim the operator created when the KoboToolbox is deleted; `Delete` makes the KoboToolbox its owner.
+- `kobo-operator import --release <name>` moves a kobo-helm-chart 8.x release to the operator. It copies the release's keys, database URLs, S3 keys and other variables into new Secrets and ConfigMaps that survive `helm uninstall`, and prints an equivalent `KoboToolbox` without printing any secret value. It refuses releases that would lose data once moved, such as those running the chart's own databases, and warns about settings it cannot carry over. The README describes the move and the way back.

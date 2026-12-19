@@ -12,3 +12,4 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+!internal/kobo/files/

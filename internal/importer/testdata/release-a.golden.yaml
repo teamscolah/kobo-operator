@@ -1,0 +1,139 @@
+configMaps:
+  kobo-imported-enketo-env:
+    ENKETO_APP_NAME: Our Enketo
+  kobo-imported-kpi-env:
+    EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+    EMAIL_HOST: smtp.example.org
+    ENKETO_EXPRESS_PUBLIC_SUBDOMAIN: ee
+    KOBOFORM_PUBLIC_SUBDOMAIN: kobo
+koboToolbox:
+  apiVersion: kobo.scolah.com/v1alpha1
+  kind: KoboToolbox
+  metadata:
+    name: kobo
+    namespace: kobo-a
+  spec:
+    components:
+      beat:
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-kpi-env
+        - secretRef:
+            name: kobo-imported-kpi-env
+      enketo:
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-enketo-env
+        replicas: 1
+      flower:
+        enabled: true
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-kpi-env
+        - secretRef:
+            name: kobo-imported-kpi-env
+      kpi:
+        envFrom:
+        - configMapRef:
+            name: kobo-imported-kpi-env
+        - secretRef:
+            name: kobo-imported-kpi-env
+        podDisruptionBudget:
+          minAvailable: 1
+        replicas: 2
+        resources:
+          limits:
+            cpu: "2"
+            memory: 2Gi
+          requests:
+            cpu: 200m
+            memory: 1Gi
+      workers:
+        kobocat:
+          autoscaling:
+            maxReplicas: 20
+            minReplicas: 1
+            targetCPU: 90
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          - secretRef:
+              name: kobo-imported-kpi-env
+        longRunning:
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          - secretRef:
+              name: kobo-imported-kpi-env
+          replicas: 1
+        lowPriority:
+          autoscaling:
+            maxReplicas: 20
+            minReplicas: 2
+            targetCPU: 80
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          - secretRef:
+              name: kobo-imported-kpi-env
+        main:
+          autoscaling:
+            maxReplicas: 20
+            minReplicas: 1
+            targetCPU: 90
+          envFrom:
+          - configMapRef:
+              name: kobo-imported-kpi-env
+          - secretRef:
+              name: kobo-imported-kpi-env
+    databases:
+      mongo:
+        urlSecretRef:
+          key: url
+          name: kobo-mongo
+      postgres:
+        urlSecretRef:
+          name: kobo-postgres
+      redis:
+        urlSecretRef:
+          key: url
+          name: kobo-redis
+    hosts:
+      enketo: https://ee.example.org
+      kobocat: https://kc.example.org
+      kpi: https://kf.example.org
+    networking:
+      ingress:
+        annotations:
+          cert-manager.io/cluster-issuer: letsencrypt
+        className: nginx
+        tlsSecretName: kobo-tls
+      openRosaOnKobocatOnly: true
+      trustedProxyCIDRs:
+      - 10.0.0.0/8
+    storage:
+      filesystem:
+        size: 25Gi
+        storageClassName: standard
+    version:
+      enketo: 7.6.4
+      kpi: 2.026.33
+secrets:
+  kobo-imported-kpi-env:
+    EMAIL_HOST_PASSWORD: smtp-pw
+  kobo-keys:
+    DJANGO_SECRET_KEY: a-django-secret-from-the-chart
+    ENKETO_API_KEY: a-enketo-key
+  kobo-mongo:
+    url: mongodb://kobo:pw@mongo.example.internal:27017/formhub
+  kobo-postgres:
+    DATABASE_URL: postgres://kobo:p%40ss@pg.example.internal:5432/koboform
+    KC_DATABASE_URL: postgis://kobo:p%40ss@pg.example.internal:5432/kobocat
+  kobo-redis:
+    url: redis://:pw@redis.example.internal:6379?ssl_cert_reqs=none
+steps:
+- 'Before applying the KoboToolbox, create a ReadWriteMany claim kobo-media of at
+  least 25Gi and copy the media from kobo-media-old into it: KPI media into kpi/ and
+  KoboCAT media into kobocat/. The operator uses an existing claim as is'
+warnings:
+- 'global.timeout is not carried over: the operator''s request timeout is 120 s'
